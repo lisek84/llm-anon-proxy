@@ -597,21 +597,32 @@ def test_ipv6_surrogate_ranges():
     assert priv.is_private
 
 
-@pytest.mark.parametrize("orig,reserved", [
-    # Public CIDR surrogates live in 240.0.0.0/4 (RFC 1112) — a /4 is wide enough
-    # that short prefixes (/8../16) still have many distinct networks, so a list of
-    # them can't collapse and exhaust the vault (the live 500 regression).
-    ("51.75.0.0/8", "240.0.0.0/4"),       # public, short prefix — must stay reserved
-    ("51.75.0.0/16", "240.0.0.0/4"),
-    ("51.75.1.0/24", "240.0.0.0/4"),
-    ("51.75.1.9/32", "240.0.0.0/4"),
-    ("10.9.0.0/8", "10.0.0.0/8"),         # private
-    ("172.16.0.0/12", "10.0.0.0/8"),
+@pytest.mark.parametrize("orig", [
+    # ALL IPv4 CIDR surrogates (public AND private) live in 240.0.0.0/4 (RFC 1112)
+    # — a /4 is wide enough that short prefixes (/8../16) still have many distinct
+    # networks, so a list of them can't collapse and exhaust the vault. The old
+    # private pool 10.0.0.0/8 was a /8, so a private /8 collapsed to one surrogate.
+    "51.75.0.0/8", "51.75.0.0/16", "51.75.1.0/24", "51.75.1.9/32",
+    "10.9.0.0/8", "172.16.0.0/12", "127.0.0.0/8", "192.168.0.0/16",
 ])
-def test_ipv4_cidr_surrogate_stays_in_reserved_space(orig, reserved):
+def test_ipv4_cidr_surrogate_stays_in_reserved_space(orig):
     import ipaddress
     net = ipaddress.ip_network(surrogates.generate(orig, "CIDR"))
-    assert net.subnet_of(ipaddress.ip_network(reserved)), f"{orig} -> {net} escaped {reserved}"
+    assert net.subnet_of(ipaddress.ip_network("240.0.0.0/4")), f"{orig} -> {net} escaped 240/4"
+
+
+def test_distinct_short_prefix_private_cidrs_dont_exhaust():
+    # Regression (live 503 on the ES box): private /8 CIDRs (10.0.0.0/8 and
+    # 127.0.0.0/8 — loopback counts as private) both collapsed to 10.0.0.0/8 in
+    # the old /8 pool, so the second exhausted get_or_create. They must now get
+    # distinct surrogates.
+    shorts = ["10.0.0.0/8", "127.0.0.0/8", "11.0.0.0/8", "12.0.0.0/8",
+              "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10"]
+    surs = {}
+    for c in shorts:
+        s, _ = vault.get_or_create(c, "CIDR", surrogates.generate)  # must not raise
+        surs[c] = s
+    assert len(set(surs.values())) == len(shorts), "short-prefix CIDR surrogate collision"
 
 
 @pytest.mark.parametrize("orig", [

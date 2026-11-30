@@ -166,19 +166,19 @@ def _fake_cidr(original: str, attempt: int, private: bool) -> str:
         prefix = 24
     d = _digest("CIDR", original, attempt)
     # The surrogate must be a network of the SAME prefix length inside a reserved
-    # pool. A short prefix (/13../16) has very few distinct networks in a small
-    # pool: masking a /15 base into a /15 always collapses to the ONE /15 the pool
-    # contains, so two different /15 originals could never get distinct surrogates
-    # and get_or_create would spin to its cap and raise (→ a 500 that wedged the
-    # whole request). Use a pool wide enough that even short CDN/firewall prefixes
-    # keep thousands of distinct networks.
-    if private:
-        floor = 8                                   # 10.0.0.0/8
-        base = f"10.{d[0]}.{d[1]}.{d[2]}"
-    else:
-        floor = 4                                   # 240.0.0.0/4 (RFC 1112, never routed)
-        base = f"{240 + (d[0] % 16)}.{d[1]}.{d[2]}.{d[3]}"
+    # pool. A short prefix has very few distinct networks in a small pool: masking
+    # a base into a /8 always collapses to the ONE /8 the pool's own prefix allows,
+    # so two different such originals could never get distinct surrogates and
+    # get_or_create spins to its cap and raises (→ a 503 that blocked the whole
+    # request). Use 240.0.0.0/4 (RFC 1112, never routed) for BOTH public AND
+    # private CIDRs: a /4 holds 2**(p-4) distinct /p networks. The old private pool
+    # 10.0.0.0/8 is itself a /8, so a private /8 (10.0.0.0/8, 127.0.0.0/8) had only
+    # ONE possible surrogate and a second distinct one exhausted the vault. (The
+    # `private` arg is kept for signature parity with the IP generators; CIDR
+    # surrogates no longer split by it — 240/4 is non-routed either way.)
+    floor = 4
     eff = min(max(prefix, floor), 32)
+    base = f"{240 + (d[0] % 16)}.{d[1]}.{d[2]}.{d[3]}"
     net = ipaddress.ip_network(f"{base}/{eff}", strict=False)
     return f"{net.network_address}/{eff}"
 
