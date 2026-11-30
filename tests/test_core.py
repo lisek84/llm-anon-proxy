@@ -653,6 +653,30 @@ def test_ipv6_allowlist_and_false_positives_not_anonymized_as_ip(text):
     assert "12:34:56" not in got
 
 
+@pytest.mark.parametrize("text", [
+    "inet 127.0.0.1/8 scope host lo",       # loopback CIDR from `ip addr`
+    "nameserver 127.0.0.53",                # systemd-resolved stub
+    "ping 127.0.0.1",                       # bare loopback
+    "::1/128 scope host",                   # IPv6 loopback CIDR
+])
+def test_loopback_never_anonymized(text):
+    # Regression: `ip addr` prints loopback as 127.0.0.1/8 and resolv.conf points
+    # at 127.0.0.53 — both loopback, universal and non-identifying. They must not
+    # be masked (bare 127.0.0.1 already was allowlisted; the CIDR / stub forms
+    # were leaking through as surrogates and feeding the CIDR-collapse surface).
+    detect = __import__("anonproxy.regex_detector", fromlist=["detect"]).detect
+    hits = [t for t, ty in detect(text) if ty in ("IP_ADDRESS", "CIDR")]
+    assert hits == [], f"loopback got anonymized: {hits}"
+
+
+def test_cidr_form_of_allowlisted_ip_also_kept():
+    # Checking the host part (not the full "ip/prefix" string) means an allowlisted
+    # resolver written in CIDR form is kept too, while real hosts are still caught.
+    detect = __import__("anonproxy.regex_detector", fromlist=["detect"]).detect
+    assert detect("8.8.8.8/32") == []
+    assert ("203.0.113.9/24", "CIDR") in detect("203.0.113.9/24")
+
+
 def test_reverse_cache_invalidates_when_new_mapping_added():
     # Regression: the deanonymize snapshot is cached, but get_or_create() inserts
     # rows WITHOUT bumping vault.generation. A generation-only cache key would go

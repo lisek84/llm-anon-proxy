@@ -335,24 +335,31 @@ def detect(text: str) -> list[tuple[str, str]]:
                 # actually rejects regex false positives (MACs, times, hex).
                 try:
                     host = val.split("/")[0]
-                    norm = str(ipaddress.ip_address(host))
+                    ip = ipaddress.ip_address(host)
+                    norm = str(ip)
                     if "/" in val:
                         ipaddress.ip_network(val, strict=False)
                 except ValueError:
                     continue
-                if norm in _IP6_ALLOWLIST or val.lower() in _USER_ALLOW:
+                if (ip.is_loopback or norm in _IP6_ALLOWLIST
+                        or val.lower() in _USER_ALLOW or norm in _USER_ALLOW):
                     continue
             elif etype in ("IP_ADDRESS", "CIDR"):
                 # IPv4 (or v4 CIDR): validate strictly so version-ish fragments
                 # like "0.16.04.5" (leading-zero octet) are rejected, not masked.
                 try:
                     host = val.split("/")[0]
-                    ipaddress.ip_address(host)
+                    ip = ipaddress.ip_address(host)
                     if "/" in val:
                         ipaddress.ip_network(val, strict=False)
                 except ValueError:
                     continue
-                if val in _IP_ALLOWLIST or val in _USER_ALLOW:
+                # Loopback (127.0.0.0/8, incl. the 127.0.0.1/8 from `ip addr` and
+                # the 127.0.0.53 resolver stub) is universal and non-identifying —
+                # never mask it. Checking the host part also allowlists CIDR forms
+                # of allowlisted hosts (e.g. 8.8.8.8/32).
+                if (ip.is_loopback or host in _IP_ALLOWLIST
+                        or val in _USER_ALLOW or host in _USER_ALLOW):
                     continue
             if etype == "DOMAIN":
                 low = val.lower().rstrip(".")
