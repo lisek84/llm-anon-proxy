@@ -22,14 +22,22 @@ cp dictionary.example.yaml dictionary.yaml     # potem uzupełnij SWOIMI wartoś
 
 # 1) Upewnij się, że 991 nie należy już do użytkownika agenta; jeśli tak — wybierz
 #    inny wolny UID i użyj go wszędzie poniżej oraz jako ANONPROXY_UID/ANONPROXY_GID.
-id 991; getent passwd 991    # oba bez wyniku (obejmuje też LDAP/NSS);  id -u  = Twój uid
+getent passwd 991    # BRAK wyniku = UID 991 jest wolny (obejmuje też LDAP/NSS)
+id 991               # "no such user" to WŁAŚCIWY, oczekiwany wynik — 991 nieużywany.
+                     #  (`id -u` pokazuje TWÓJ uid; musi być inny niż 991.)
 
 # 2) Zabezpiecz słownik (oryginały) i utwórz katalog vaulta, oba jako 991.
 #    Słownik edytuj potem przez:  sudo -e dictionary.yaml
 sudo chown 991:991 dictionary.yaml && sudo chmod 600 dictionary.yaml
+# WYMAGANE — nie pomijaj. ./data MUSI istnieć i należeć do 991 PRZED `docker compose
+# up`. Inaczej Compose utworzy je jako root, proxy (UID 991) nie otworzy vaulta, a
+# kontener wpadnie w restart-loop ("unable to open database file").
 sudo install -d -o 991 -g 991 -m 0700 data
 sudo chown -R 991:991 data        # jeśli data/ już istnieje, napraw też pliki w środku
 
+# Docker gada z gniazdem roota, więc `docker` wymaga roota. Albo poprzedź każdą komendę
+# docker przez sudo, albo dodaj się raz do grupy docker (odpowiednik roota, ok na
+# własnej maszynie):  sudo usermod -aG docker $USER && newgrp docker
 docker compose up -d                           # buduje + startuje proxy (słownik + regex)
 ```
 

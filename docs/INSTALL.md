@@ -22,14 +22,22 @@ cp dictionary.example.yaml dictionary.yaml     # then edit with YOUR values
 
 # 1) Make sure 991 isn't already the agent's user; if it is, pick another free
 #    UID and use it everywhere below and as ANONPROXY_UID/ANONPROXY_GID.
-id 991; getent passwd 991    # both expect NO output (covers LDAP/NSS too); `id -u` = your uid
+getent passwd 991    # NO output = UID 991 is free (covers LDAP/NSS too)
+id 991               # "no such user" is the GOOD, expected result — 991 is unused.
+                     #  (`id -u` prints YOUR uid; it must differ from 991.)
 
 # 2) Lock the dictionary (originals) and create the vault dir, both owned by 991.
 #    Edit the dictionary later with:  sudo -e dictionary.yaml
 sudo chown 991:991 dictionary.yaml && sudo chmod 600 dictionary.yaml
+# REQUIRED — do NOT skip. ./data MUST exist and be owned by 991 BEFORE `docker
+# compose up`. Otherwise Compose auto-creates it as root, the proxy (UID 991) can't
+# open its vault, and the container crash-loops ("unable to open database file").
 sudo install -d -o 991 -g 991 -m 0700 data
 sudo chown -R 991:991 data        # if data/ already exists, fix files inside too
 
+# Docker talks to a root-owned socket, so `docker` needs root. Either prefix each
+# docker command with sudo, or add yourself to the docker group once (root-
+# equivalent, fine on your own box):  sudo usermod -aG docker $USER && newgrp docker
 docker compose up -d                           # builds + starts the proxy (dict + regex)
 ```
 

@@ -65,11 +65,19 @@ przywracane w drodze z powrotem.
 git clone https://github.com/lisek84/llm-anon-proxy.git ~/llm-anon-proxy && cd ~/llm-anon-proxy
 cp dictionary.example.yaml dictionary.yaml   # uzupełnij SWOIMI wartościami
 
-id 991; getent passwd 991                    # oba bez wyniku: 991 nie może być użytkownikiem agenta
+getent passwd 991                            # BRAK wyniku = UID 991 jest wolny (obejmuje LDAP/NSS)
+id 991                                        # "no such user" to WŁAŚCIWY wynik — 991 nieużywany
 sudo chown 991:991 dictionary.yaml && sudo chmod 600 dictionary.yaml  # oryginały, nieczytelne dla agenta
+
+# WYMAGANE — utwórz ./data sam, własność UID 991, PRZED kolejnym krokiem. Jeśli
+# pominiesz, `docker compose up` utworzy ./data jako root, proxy (UID 991) nie zapisze
+# vaulta i kontener wpadnie w restart-loop z błędem "unable to open database file".
 sudo install -d -o 991 -g 991 -m 0700 data   # katalog vaulta jako UID proxy, nie Ty
 sudo chown -R 991:991 data                   # napraw też pliki już w środku
 
+# Docker gada z gniazdem należącym do roota, więc te komendy wymagają roota. Albo
+# poprzedź komendy docker przez sudo, albo dodaj się raz do grupy docker (to
+# odpowiednik roota, ok na własnej maszynie):  sudo usermod -aG docker $USER && newgrp docker
 docker compose up -d                         # proxy (słownik + regex); dodaj: --profile llm dla Ollamy
 ./claude_anon                                # w konsoli roboczej
 ```

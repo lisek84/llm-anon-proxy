@@ -39,8 +39,23 @@ writes: int = 0       # bumped on every new mapping insert; lets a reverse-map
 def _connect(db_path: Path | None = None) -> sqlite3.Connection:
     path = db_path or config.DB_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(str(path), check_same_thread=False)
-    conn.execute("PRAGMA journal_mode=WAL")
+    try:
+        conn = sqlite3.connect(str(path), check_same_thread=False)
+        conn.execute("PRAGMA journal_mode=WAL")  # probe writability early
+    except sqlite3.OperationalError as e:
+        # Almost always a permission problem on the data dir: the proxy runs as a
+        # dedicated UID (991 in Docker) but ./data was auto-created as root because
+        # it did not exist before `docker compose up`. Turn SQLite's cryptic
+        # "unable to open database file" into the actual fix.
+        raise RuntimeError(
+            f"cannot open the vault database at {path} ({e}). The data directory "
+            f"{path.parent} must be writable by the UID the proxy runs as "
+            f"(this process is UID {os.getuid()}). In Docker that is the dedicated "
+            f"UID 991 — create the dir with the right owner BEFORE starting, so "
+            f"Compose does not make ./data root-owned:\n"
+            f"    sudo install -d -o 991 -g 991 -m 0700 data\n"
+            f"    sudo chown -R 991:991 data"
+        ) from e
     conn.execute("PRAGMA synchronous=NORMAL")
     conn.executescript(
         """

@@ -794,3 +794,24 @@ def test_ip_ranges_and_real_ips_still_caught():
     from anonproxy import regex_detector as rd
     got = {v for v, _ in rd.detect("hosts 203.0.113.7 and 198.51.100.1-198.51.100.9")}
     assert {"203.0.113.7", "198.51.100.1", "198.51.100.9"} <= got
+
+
+def test_vault_open_failure_points_at_the_data_dir_owner(tmp_path):
+    # Regression (fresh-install footgun): if ./data is not writable by the UID the
+    # proxy runs as — e.g. Compose auto-created it as root because it did not exist
+    # before `docker compose up` — SQLite raises a cryptic "unable to open database
+    # file" and the container crash-loops. _connect() must translate that into the
+    # actual remediation instead.
+    if os.getuid() == 0:
+        pytest.skip("root bypasses directory permissions")
+    ro = tmp_path / "ro"
+    ro.mkdir()
+    os.chmod(ro, 0o500)  # r-x, not writable
+    try:
+        with pytest.raises(RuntimeError) as ei:
+            vault._connect(ro / "mappings.db")
+        msg = str(ei.value)
+        assert "cannot open the vault database" in msg
+        assert "install -d" in msg and "991" in msg
+    finally:
+        os.chmod(ro, 0o700)
