@@ -18,12 +18,12 @@ from contextlib import asynccontextmanager
 
 import httpx
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import StreamingResponse
+from fastapi.responses import RedirectResponse, StreamingResponse
 from starlette.background import BackgroundTask
 from starlette.middleware.base import BaseHTTPMiddleware
 
 from . import (anonymizer, dictionary, events, leaklog, llm_detector, preflight,
-               regex_detector, uiauth, vault, webui)
+               regex_detector, settings, uiauth, vault, webui)
 from .config import config
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(name)s] %(levelname)s %(message)s")
@@ -36,6 +36,7 @@ async def _lifespan(app: "FastAPI"):
     # MUST run before the first request — a lifespan handler (not the deprecated
     # on_event hook) so a future Starlette can't silently skip it and bring the
     # proxy up without a loaded dictionary / vault.
+    settings.apply_overrides()   # overlay data/settings.json onto config (if any)
     preflight.run()
     vault.init()
     dictionary.load()
@@ -728,6 +729,101 @@ async def ui_events(request: Request):
     if not config.UI_ENABLED:
         return Response(status_code=404)
     return uiauth.challenge_if_needed(request) or await webui.events_stream(request)
+
+
+async def _form(request: Request) -> dict:
+    """Parse an application/x-www-form-urlencoded body without pulling in
+    python-multipart (keeps the dependency surface of a security tool minimal)."""
+    from urllib.parse import parse_qsl
+    body = await request.body()
+    return dict(parse_qsl(body.decode("utf-8", "replace"), keep_blank_values=True))
+
+
+def _same_origin(request: Request) -> bool:
+    """Stateless CSRF guard: reject a cross-origin POST. A browser always sends
+    Origin on a form POST; if present it must match our own host:port. (The agent,
+    the real adversary here, can't forge the Basic password anyway.)"""
+    origin = request.headers.get("origin")
+    if not origin:
+        return True  # non-browser client (curl) — no ambient-credential CSRF risk
+    host = request.headers.get("host", "")
+    return origin.split("://", 1)[-1] == host
+
+
+def _settings_write_guard(request: Request) -> Response | None:
+    """Writes to the control plane require an authenticated UI admin — never the
+    open-by-default state, because the Claude Code agent shares loopback and could
+    otherwise reconfigure the proxy to defeat it."""
+    if not config.UI_ENABLED:
+        return Response(status_code=404)
+    if not _same_origin(request):
+        return Response(status_code=403, media_type="text/plain",
+                        content="cross-origin request refused")
+    if not uiauth.required():
+        return Response(status_code=403, media_type="text/plain",
+                        content="Set up a dashboard admin first (on the proxy host):\n"
+                                "  python -m anonproxy.uiauth add <name>\n"
+                                "Then settings become editable from the web.")
+    return uiauth.challenge_if_needed(request)  # enforces Basic, or None if OK
+
+
+@app.get("/ui/settings")
+async def ui_settings(request: Request):
+    if not config.UI_ENABLED:
+        return Response(status_code=404)
+    blocked = uiauth.challenge_if_needed(request)
+    if blocked is not None:
+        return blocked
+    saved = request.query_params.get("saved")
+    err = request.query_params.get("err")
+    return webui.settings_page(settings.view(), uiauth.list_users(),
+                               can_write=uiauth.required(), saved=saved, err=err)
+
+
+@app.post("/ui/settings")
+async def ui_settings_save(request: Request):
+    blocked = _settings_write_guard(request)
+    if blocked is not None:
+        return blocked
+    form = await _form(request)
+    actor = uiauth.current_user(request)
+    changed, errors = 0, []
+    for key, spec in settings.EDITABLE.items():
+        raw = (key in form) if spec.type == "bool" else form.get(key)
+        if raw is None:
+            continue
+        try:
+            settings.set_value(key, raw, actor=actor)
+            changed += 1
+        except (ValueError, KeyError, TypeError) as exc:
+            errors.append(f"{key}: {exc}")
+    q = f"?saved={changed}" + (f"&err={len(errors)}" if errors else "")
+    return RedirectResponse(url="/ui/settings" + q, status_code=303)
+
+
+@app.post("/ui/settings/users")
+async def ui_settings_users(request: Request):
+    blocked = _settings_write_guard(request)
+    if blocked is not None:
+        return blocked
+    form = await _form(request)
+    action = (form.get("action") or "").strip()
+    user = (form.get("user") or "").strip()
+    err = None
+    if action == "add":
+        pw = form.get("password") or ""
+        if not user:
+            err = "username required"
+        elif len(pw) < 8:
+            err = "password must be at least 8 characters"
+        else:
+            uiauth.add_user(user, pw)
+    elif action == "remove" and user:
+        uiauth.remove_user(user)
+    else:
+        err = "bad request"
+    return RedirectResponse(url="/ui/settings" + (f"?err={err}" if err else "?saved=users"),
+                            status_code=303)
 
 
 @app.api_route("/{path:path}", methods=["GET", "POST", "PUT", "DELETE", "OPTIONS", "PATCH"])

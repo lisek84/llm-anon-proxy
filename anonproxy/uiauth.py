@@ -93,6 +93,24 @@ def add_user(user: str, password: str) -> None:
     _save(users)
 
 
+def list_users() -> list[str]:
+    return sorted(_load())
+
+
+def current_user(request: "Request") -> str:
+    """Best-effort: the username from a verified Basic header (for audit logs)."""
+    header = request.headers.get("authorization", "")
+    if header.startswith("Basic "):
+        try:
+            raw = base64.b64decode(header[6:]).decode("utf-8", "replace")
+            user, _, password = raw.partition(":")
+            if verify(user, password):
+                return user
+        except (binascii.Error, ValueError):
+            pass
+    return "ui"
+
+
 def remove_user(user: str) -> bool:
     users = _load()
     if user in users:

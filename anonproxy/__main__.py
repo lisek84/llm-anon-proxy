@@ -3,10 +3,11 @@ import logging
 
 import uvicorn
 
-from . import tls
+from . import settings, tls
 from .config import config
 
 if __name__ == "__main__":
+    settings.apply_overrides()   # a persisted HOST/PORT/TLS override takes effect here
     cert, key = tls.resolve()
     scheme = "https" if cert else "http"
     logging.getLogger("anonproxy").info(

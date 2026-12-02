@@ -192,6 +192,37 @@ fail-closed: niesparsowalna lub strukturalnie zła odpowiedź Ollamy rzuca
 `LLMUnavailable` (tylko poprawne `{"entities": []}` liczy się jako „nic nie
 znaleziono").
 
+## Panel sterowania ustawieniami (`/ui/settings`)
+
+Dashboard potrafi zmieniać większość opcji `ANONPROXY_*` w locie i zarządzać
+użytkownikami. To **panel sterowania anonimizatorem**, więc traktowany jest jako
+powierzchnia uprzywilejowana, nie jako wygoda:
+
+* **Zapis wymaga zalogowanego admina, nigdy stanu otwartego-domyślnie.** Agent
+  Claude Code dzieli port loopback i może słać HTTP do proxy, więc
+  nieuwierzytelniony endpoint zapisu pozwoliłby *samemu agentowi* wyłączyć
+  detekcję albo fail-closed i pokonać narzędzie. Pierwszego admina zakłada się
+  więc na hoście proxy (`python -m anonproxy.uiauth add <nazwa>`); dopóki go nie
+  ma, panel jest tylko do odczytu. POST-y cross-origin są odrzucane (bezstanowy
+  guard CSRF na nagłówku `Origin`).
+* **Ustawienia magazynu i izolacji nie są edytowalne z weba.**
+  `ANONPROXY_DATA_DIR`, `DB`, ścieżki klucza/słownika/logów, `ANONPROXY_ISOLATION`
+  i wejścia `CLIENT_*` zostają tylko w env/CLI — webowa ścieżka albo przełącznik
+  izolacji mógłby przenieść vault tam, gdzie przeczyta go agent, albo wyłączyć
+  samą kontrolę izolacji.
+* **`ANONPROXY_UI_SHOW_ORIGINALS` jest celowo tylko z env.** Przełączenie zamienia
+  `/ui` w pełną wyrocznię de-anonimizacji po HTTP; skoro agent mógłby wysłać ten
+  przełącznik, musi zostać decyzją środowiskową z czasu wdrożenia. Panel pokazuje
+  go read-only z tym uzasadnieniem.
+* Nadpisania trafiają do `data/settings.json` (`0600`, w chronionym katalogu data
+  — agent nie przeczyta ani nie zapisze, tak jak vaulta) i **nadpisują `.env`**.
+  Każda zmiana dopisywana jest do `data/settings.log.jsonl`. Skasowanie
+  `settings.json` przywraca czystą konfigurację ze środowiska.
+
+Opcje sieci/TLS (`HOST`, `PORT`, `TLS*`, `TOKEN`) są widoczne w panelu, ale
+pozostają ustawiane z env: socket i kontekst TLS wiążą się raz przy starcie, więc
+ich zmiana wymaga restartu.
+
 ## Zdalny konektor MCP (`mcp_servers`)
 
 Zdalnego konektora MCP Anthropic (pole `mcp_servers` na poziomie żądania) nie da

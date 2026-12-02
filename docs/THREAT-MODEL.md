@@ -186,6 +186,37 @@ un-anonymized transmission cannot go unnoticed. The malformed-LLM-response case
 is also fail-closed now: an unparseable or structurally-wrong Ollama reply raises
 `LLMUnavailable` (only a valid `{"entities": []}` counts as "nothing found").
 
+## The settings control plane (`/ui/settings`)
+
+The dashboard can edit most `ANONPROXY_*` options at runtime and manage dashboard
+users. That is a **control plane for the anonymizer**, so it is treated as a
+privileged surface, not a convenience:
+
+* **Writes require an authenticated admin, never the open-by-default state.** The
+  Claude Code agent shares the loopback port and can issue HTTP to the proxy, so
+  an unauthenticated write endpoint would let the *agent itself* turn off
+  detection or fail-closed and defeat the tool. The first admin must therefore be
+  created on the proxy host (`python -m anonproxy.uiauth add <name>`); until one
+  exists the panel is read-only. Cross-origin POSTs are refused (stateless CSRF
+  guard on the `Origin` header).
+* **Storage and isolation settings are not web-editable.** `ANONPROXY_DATA_DIR`,
+  `DB`, the secret-key/dictionary/log paths, `ANONPROXY_ISOLATION` and the
+  `CLIENT_*` isolation inputs stay env/CLI-only — a web path or isolation toggle
+  could relocate the vault to where the agent can read it, or switch the isolation
+  check off.
+* **`ANONPROXY_UI_SHOW_ORIGINALS` is deliberately env-only.** Flipping it turns
+  `/ui` into a full de-anonymization oracle over HTTP; since the agent could POST
+  that toggle, it must stay a deployment-time environment choice. The panel shows
+  it read-only with this reason.
+* Overrides persist to `data/settings.json` (`0600`, inside the protected data
+  dir — the agent cannot read or write it, same as the vault) and **override
+  `.env`**. Every change is appended to `data/settings.log.jsonl`. Deleting
+  `settings.json` restores pure environment configuration.
+
+Network/TLS options (`HOST`, `PORT`, `TLS*`, `TOKEN`) are shown in the panel but
+remain env-set: the socket and TLS context bind once at startup, so changing them
+needs a restart.
+
 ## Remote MCP connector (`mcp_servers`)
 
 Anthropic's remote MCP connector (the top-level `mcp_servers` request field)

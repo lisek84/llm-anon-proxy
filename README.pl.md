@@ -189,6 +189,28 @@ Dodanie pierwszego użytkownika automatycznie włącza HTTP Basic auth (hasła
 trzymane jako hashe w `data/ui-users.json`). Używaj razem z TLS — Basic auth po
 gołym HTTP wysyła hasło odwracalnie.
 
+### Panel ustawień (`/ui/settings`)
+
+Link **⚙ settings** na dashboardzie otwiera panel do zmiany większości opcji
+`ANONPROXY_*` bez edycji `.env` — warstwy detekcji, przełączniki lokalnego LLM,
+blokady fail-closed, opcje dashboardu — oraz do zarządzania użytkownikami. Zmiany
+zapisują się do `data/settings.json` (`0600`, obok vaulta) i **nadpisują `.env`**;
+większość działa od następnego żądania, bez restartu. Skasowanie tego pliku =
+powrót do czystej konfiguracji ze środowiska. Proxy, które nigdy nie dotknie
+panelu, działa dokładnie jak wcześniej.
+
+Dwa celowe ograniczenia, oba dla bezpieczeństwa:
+
+* **Zapis ustawień wymaga zalogowanego admina.** Agent Claude Code dzieli port
+  loopback, więc otwarty panel sterowania pozwoliłby *jemu* przekonfigurować proxy
+  tak, by samo się pokonało. Pierwszego admina zakładasz na hoście proxy —
+  `python -m anonproxy.uiauth add <nazwa>` — resztą zarządzasz już z panelu.
+* **Magazyn, izolacja i `UI_SHOW_ORIGINALS` są tylko z env** i pokazane jako
+  read-only z wyjaśnieniem dlaczego. Webowy przełącznik „pokaż prawdziwe wartości"
+  mógłby zostać kliknięty przez agenta i zamienić dashboard w wyrocznię
+  de-anonimizacji, więc zostaje decyzją środowiskową. Opcje sieci/TLS też są
+  widoczne, ale nadal ustawiane przez `.env` (wiążą się raz, przy starcie).
+
 ## Rejestr rotacji
 
 Każda napotkana wartość o kształcie sekretu jest dopisywana do

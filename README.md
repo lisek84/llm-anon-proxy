@@ -185,6 +185,28 @@ Adding the first viewer turns on HTTP Basic auth automatically (passwords are
 stored hashed in `data/ui-users.json`). Use it together with TLS — Basic auth
 over plain HTTP sends the password reversibly.
 
+### Settings panel (`/ui/settings`)
+
+The **⚙ settings** link on the dashboard opens a panel for changing most
+`ANONPROXY_*` options without editing `.env` — detection layers, the local-LLM
+toggles, the fail-closed blocks, the dashboard options — and for managing
+dashboard users. Changes are written to `data/settings.json` (`0600`, next to the
+vault) and **override `.env`**; most apply on the next request, with no restart.
+Delete that file to fall back to pure environment config. A proxy that never
+touches the panel behaves exactly as before.
+
+Two deliberate limits, both for safety:
+
+* **Writing settings requires a logged-in admin.** Because the Claude Code agent
+  shares the loopback port, an open control plane would let *it* reconfigure the
+  proxy to defeat itself. So create the first admin on the proxy host —
+  `python -m anonproxy.uiauth add <name>` — and manage the rest from the panel.
+* **Storage, isolation and `UI_SHOW_ORIGINALS` are env-only** and shown read-only
+  with the reason. A web toggle for "show real values" could be flipped by the
+  agent to turn the dashboard into a de-anonymization oracle, so it stays an
+  environment choice. Network/TLS options are shown too but still set via `.env`
+  (they bind once at startup).
+
 ## Rotation log
 
 Every secret-shaped value seen is appended to `data/rotate.log.jsonl` (`0600`,
