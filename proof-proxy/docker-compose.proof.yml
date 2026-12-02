@@ -1,0 +1,27 @@
+# Demonstration overlay: inserts proof-proxy between llm-anon-proxy and Anthropic.
+#
+# Run it from the REPO ROOT, layered on the main compose file (paths here are
+# resolved relative to the first -f file, i.e. the repo root):
+#
+#   docker compose -f docker-compose.yml -f proof-proxy/docker-compose.proof.yml up -d --build
+#
+# Captures appear in ./proof-proxy/captures on the host. Tear down with the same
+# two -f files and `down`. For normal (non-demo) use, just omit this file.
+services:
+  proofproxy:
+    build: ./proof-proxy
+    environment:
+      PROOF_HOST: "0.0.0.0"
+      PROOF_PORT: "8899"
+      PROOF_UPSTREAM: "https://api.anthropic.com"
+    volumes:
+      - ./proof-proxy/captures:/app/captures
+    restart: unless-stopped
+
+  # Repoint the existing proxy's upstream at proof-proxy (same Compose network,
+  # reached by service name). This merges onto the base service definition.
+  proxy:
+    environment:
+      ANONPROXY_UPSTREAM: "http://proofproxy:8899"
+    depends_on:
+      - proofproxy

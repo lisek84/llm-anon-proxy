@@ -222,6 +222,15 @@ python -m anonproxy.rotate
 The audit trail `data/audit.log.jsonl` (`0600`) holds the real
 `original -> surrogate` pairs — it is sensitive and never served over HTTP.
 
+## Proving what's actually sent (demos)
+
+To show an audience the literal bytes that leave for Anthropic, drop the small
+**[proof-proxy](proof-proxy/)** between this proxy and the API: point
+`ANONPROXY_UPSTREAM` at it and it dumps every forwarded request (and reply) to a
+file, then forwards on. With this proxy in front, those dumps contain only
+surrogates — visible proof your real values never left the machine. See
+[proof-proxy/README.md](proof-proxy/README.md).
+
 ## Per-client isolation
 
 Set `ANONPROXY_CONTEXT=client-x` to keep each project's mappings separate (the

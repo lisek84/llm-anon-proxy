@@ -227,6 +227,15 @@ python -m anonproxy.rotate
 Dziennik audytu `data/audit.log.jsonl` (`0600`) zawiera prawdziwe pary
 `oryginał -> zamiennik` — jest wrażliwy i nigdy nie jest udostępniany przez HTTP.
 
+## Pokazanie co naprawdę wychodzi (demo)
+
+Żeby pokazać publiczności dosłowne bajty lecące do Anthropica, wstaw małe
+**[proof-proxy](proof-proxy/)** między to proxy a API: ustaw na nie
+`ANONPROXY_UPSTREAM`, a ono zrzuci każde przekazane żądanie (i odpowiedź) do pliku,
+po czym przekaże dalej. Z naszym proxy z przodu te zrzuty zawierają tylko surogaty
+— namacalny dowód, że prawdziwe wartości nigdy nie opuściły maszyny. Zobacz
+[proof-proxy/README.md](proof-proxy/README.md).
+
 ## Izolacja per klient
 
 Ustaw `ANONPROXY_CONTEXT=client-x`, aby trzymać mapowania każdego projektu osobno
